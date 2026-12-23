@@ -8,5 +8,7 @@
   "assets": {
     "directory": "./build/client"
   },
+  // Lead notifications (app/lib/lead-email.ts); can only send to this one address
+  "send_email": [{ "name": "EMAIL", "destination_address": "deepak.kumar@rannlab.com" }],
   "observability": { "enabled": true }
 }

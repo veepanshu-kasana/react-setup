@@ -14,6 +14,7 @@
  */
 import { createHash, createHmac, randomUUID } from "node:crypto";
 import type { Route } from "./+types/api.lead";
+import { notifyLead } from "../lib/lead-email";
 
 const INTAKE_PATH = "/api/v1/intake/leads";
 const json = (data: unknown, status = 200) =>
@@ -73,10 +74,34 @@ export async function action({ request }: Route.ActionArgs) {
   if (clip(input.website, 200)) return json({ ok: true });
 
   const name = clip(input.name, 120).replace(/\s+/g, " ");
-  const phone = clip(input.phone, 20).replace(/[\s()-]/g, "").replace(/^(\+91|91|0)(?=\d{10}$)/, "");
-  if (nameError(name) || phoneError(phone)) {
-    return json({ error: "Please enter a valid name and 10-digit mobile number." }, 422);
+  // Service landing pages send a country code ("cc"); the e-commerce pages are India-only.
+  const isSvc = clip(input.form, 40) === "service-lp";
+  const cc = isSvc ? clip(input.cc, 4).replace(/\D/g, "") || "91" : "91";
+  const rawPhone = clip(input.phone, 20).replace(/[\s()-]/g, "");
+  const phone = cc === "91" ? rawPhone.replace(/^(\+91|91|0)(?=\d{10}$)/, "") : rawPhone.replace(/\D/g, "");
+  const email = isSvc ? clip(input.email, 120) : "";
+  const phoneBad = cc === "91" ? phoneError(phone) : !/^\d{6,14}$/.test(phone) || !/^\d{1,3}$/.test(cc);
+  if (nameError(name) || phoneBad) {
+    return json({ error: "Please enter a valid name and phone number." }, 422);
   }
+  if (isSvc && !/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(email)) {
+    return json({ error: "Please enter a valid email address." }, 422);
+  }
+
+  // Email the team in the background. It never changes the response, and runs before
+  // the RannCX call so a lead still reaches the inbox if RannCX is down.
+  notifyLead({
+    name,
+    phone: `+${cc}${phone}`,
+    email,
+    company: isSvc ? clip(input.company, 120) : "",
+    need: clip(input.need, 120),
+    budget: isSvc ? clip(input.budget, 60) : "",
+    timeline: isSvc ? clip(input.timeline, 60) : "",
+    details: clip(input.details, isSvc ? 1000 : 500),
+    page: clip(input.page, 500) || "/",
+    utm: (input.utm && typeof input.utm === "object" ? input.utm : {}) as Record<string, unknown>,
+  });
 
   const secret = process.env.RANNCX_LEAD_INTAKE_SECRET;
   const keyId = process.env.RANNCX_LEAD_INTAKE_KEY_ID;
@@ -98,20 +123,34 @@ export async function action({ request }: Route.ActionArgs) {
   const customFields: Record<string, string> = {
     service_interest: clip(input.need, 120) || "E-commerce Website Development",
   };
-  const details = clip(input.details, 500);
-  if (details) customFields.business_details = details;
+  const details = clip(input.details, isSvc ? 1000 : 500);
+  if (details) customFields[isSvc ? "project_description" : "business_details"] = details;
+  if (isSvc) {
+    const company = clip(input.company, 120);
+    if (company) customFields.company = company;
+    const budget = clip(input.budget, 60);
+    if (budget) customFields.estimated_budget = budget;
+    const timeline = clip(input.timeline, 60);
+    if (timeline) customFields.timeline = timeline;
+    customFields.landing_page = landingPage;
+  }
   const source = clip(utm.utm_source, 100);
   if (source) customFields.utm_source = source;
+  const term = clip(utm.utm_term, 100);
+  if (term) customFields.utm_term = term;
+  const content = clip(utm.utm_content, 100);
+  if (content) customFields.utm_content = content;
   const gclid = clip(utm.gclid, 200);
   if (gclid) customFields.gclid = gclid;
 
-  const contact: Record<string, string> = { firstName, phone: `+91${phone}` };
+  const contact: Record<string, string> = { firstName, phone: `+${cc}${phone}` };
   if (lastName) contact.lastName = lastName;
+  if (email) contact.email = email;
 
   const body = JSON.stringify({
     contact,
     attribution: {
-      campaign: clip(utm.utm_campaign, 100) || "woocommerce-landing",
+      campaign: clip(utm.utm_campaign, 100) || (isSvc ? (landingPage.startsWith("/custom-software") ? "custom-software-landing" : "website-development-landing") : "woocommerce-landing"),
       medium: clip(utm.utm_medium, 100) || "website",
       landingPage,
     },
@@ -122,7 +161,7 @@ export async function action({ request }: Route.ActionArgs) {
       noticeVersion: process.env.RANNCX_NOTICE_VERSION || "privacy-v3",
     },
     customFields,
-    externalReference: `woo-landing-${randomUUID()}`,
+    externalReference: `${isSvc ? "svc-landing" : "woo-landing"}-${randomUUID()}`,
   });
 
   const timestamp = Math.floor(Date.now() / 1000).toString();
