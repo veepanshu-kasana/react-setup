@@ -852,7 +852,7 @@ function QuoteBlock() {
           </div>
         </div>
 
-        <div className="form-stack reveal" data-formstack>
+        <div className="form-stack" data-formstack>
           <div className="quote-halo" aria-hidden="true" />
           <span className="quote-float quote-float-1" aria-hidden="true"><I.Wallet className="size-4" /> Fixed price</span>
           <span className="quote-float quote-float-2" aria-hidden="true"><I.Calendar className="size-4" /> Quote in 24 hrs</span>
