@@ -14,6 +14,7 @@
  */
 import { createHash, createHmac, randomUUID } from "node:crypto";
 import type { Route } from "./+types/api.lead";
+import { notifyLead } from "../lib/lead-email";
 
 const INTAKE_PATH = "/api/v1/intake/leads";
 const json = (data: unknown, status = 200) =>
@@ -86,6 +87,21 @@ export async function action({ request }: Route.ActionArgs) {
   if (isSvc && !/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(email)) {
     return json({ error: "Please enter a valid email address." }, 422);
   }
+
+  // Email the team in the background. It never changes the response, and runs before
+  // the RannCX call so a lead still reaches the inbox if RannCX is down.
+  notifyLead({
+    name,
+    phone: `+${cc}${phone}`,
+    email,
+    company: isSvc ? clip(input.company, 120) : "",
+    need: clip(input.need, 120),
+    budget: isSvc ? clip(input.budget, 60) : "",
+    timeline: isSvc ? clip(input.timeline, 60) : "",
+    details: clip(input.details, isSvc ? 1000 : 500),
+    page: clip(input.page, 500) || "/",
+    utm: (input.utm && typeof input.utm === "object" ? input.utm : {}) as Record<string, unknown>,
+  });
 
   const secret = process.env.RANNCX_LEAD_INTAKE_SECRET;
   const keyId = process.env.RANNCX_LEAD_INTAKE_KEY_ID;
