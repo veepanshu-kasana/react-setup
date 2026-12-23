@@ -126,7 +126,6 @@ export async function action({ request }: Route.ActionArgs) {
   const details = clip(input.details, isSvc ? 1000 : 500);
   if (details) customFields[isSvc ? "project_description" : "business_details"] = details;
   if (isSvc) {
-    customFields.business_email = email;
     const company = clip(input.company, 120);
     if (company) customFields.company = company;
     const budget = clip(input.budget, 60);
@@ -137,11 +136,16 @@ export async function action({ request }: Route.ActionArgs) {
   }
   const source = clip(utm.utm_source, 100);
   if (source) customFields.utm_source = source;
+  const term = clip(utm.utm_term, 100);
+  if (term) customFields.utm_term = term;
+  const content = clip(utm.utm_content, 100);
+  if (content) customFields.utm_content = content;
   const gclid = clip(utm.gclid, 200);
   if (gclid) customFields.gclid = gclid;
 
   const contact: Record<string, string> = { firstName, phone: `+${cc}${phone}` };
   if (lastName) contact.lastName = lastName;
+  if (email) contact.email = email;
 
   const body = JSON.stringify({
     contact,
